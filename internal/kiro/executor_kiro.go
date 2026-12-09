@@ -76,6 +76,8 @@ func fetchKiroEvents(request []byte) (*kiroExecResult, []byte, error) {
 		return nil, wire.ErrorStatus("invalid_credential", "invalid kiro endpoint: "+errURL.Error(), http.StatusBadRequest), nil
 	}
 
+	cred.ProfileArn = resolveProfileArn(cred, req.HostCallbackID, region)
+
 	// Normalize once; retries reuse the safe images but get fresh conversation IDs.
 	cwReq, maps := buildCodeWhispererRequest(creq, model, cred)
 	if err := normalizeCWImages(cwReq); err != nil {

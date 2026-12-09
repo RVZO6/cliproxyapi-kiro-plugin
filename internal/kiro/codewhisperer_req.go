@@ -293,8 +293,9 @@ func buildCodeWhispererRequest(creq claudeRequest, model string, cred kiroCreden
 	if len(history) > 0 {
 		req.ConversationState.History = history
 	}
-	if strings.EqualFold(strings.TrimSpace(cred.AuthMethod), "social") && cred.ProfileArn != "" {
-		req.ProfileArn = cred.ProfileArn
+	// Kiro now requires profileArn for every auth method, not only social.
+	if arn := strings.TrimSpace(cred.ProfileArn); arn != "" {
+		req.ProfileArn = arn
 	}
 	return req, maps
 }
