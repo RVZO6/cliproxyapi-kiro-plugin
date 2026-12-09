@@ -76,6 +76,7 @@ func fetchKiroEvents(request []byte) (*kiroExecResult, []byte, error) {
 		return nil, wire.ErrorStatus("invalid_credential", "invalid kiro endpoint: "+errURL.Error(), http.StatusBadRequest), nil
 	}
 
+	rawCred := cred
 	cred.ProfileArn = resolveProfileArn(cred, req.HostCallbackID, region)
 
 	// Normalize once; retries reuse the safe images but get fresh conversation IDs.
@@ -104,6 +105,29 @@ func fetchKiroEvents(request []byte) (*kiroExecResult, []byte, error) {
 		})
 		if errDo != nil {
 			return nil, wire.ErrorStatus("upstream_error", errDo.Error(), http.StatusBadGateway), nil
+		}
+		if kind := sharedProfileKind(rawCred); kind != "" && profileArnRejected(resp.StatusCode, resp.Body) {
+			// The shared ARN may have changed: try the ones in Kiro's public bundle.
+			for _, candidate := range sharedProfileArnCandidates(req.HostCallbackID, region, cwReq.ProfileArn) {
+				cwReq.ProfileArn = candidate
+				body, errBody := json.Marshal(cwReq)
+				if errBody != nil {
+					break
+				}
+				retry, errRetry := kiroHTTPDo(hostapi.HTTPRequest{
+					HostCallbackID: req.HostCallbackID,
+					Method:         http.MethodPost,
+					URL:            url,
+					Headers:        kiroRequestHeaders(cred),
+					Body:           body,
+				})
+				if errRetry == nil && retry != nil && retry.StatusCode >= 200 && retry.StatusCode < 300 {
+					rememberSharedArn(kind, candidate)
+					cred.ProfileArn = candidate
+					resp = retry
+					break
+				}
+			}
 		}
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 			// Propagate the upstream status verbatim. We deliberately do NOT remap the
