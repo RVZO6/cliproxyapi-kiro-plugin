@@ -78,7 +78,7 @@ func refreshKiroAuth(request []byte) ([]byte, error) {
 	expiresAt := time.Now().UTC().Add(time.Duration(expiresIn) * time.Second)
 	cred.ExpiresAt = expiresAt.Format(time.RFC3339)
 
-	newStorage, errMarshal := json.Marshal(cred)
+	newStorage, errMarshal := mergeCredentialStorage(req.StorageJSON, cred)
 	if errMarshal != nil {
 		return nil, fmt.Errorf("encode kiro credential: %w", errMarshal)
 	}
@@ -185,4 +185,28 @@ func truncate(s string, n int) string {
 		return s
 	}
 	return s[:n]
+}
+
+// mergeCredentialStorage writes cred over the original stored JSON and keeps
+// every field the plugin does not model, such as the host's "prefix" or
+// "disabled". Without this, each refresh would erase those settings.
+func mergeCredentialStorage(original []byte, cred kiroCredential) ([]byte, error) {
+	merged := map[string]json.RawMessage{}
+	if len(original) > 0 {
+		if errUnmarshal := json.Unmarshal(original, &merged); errUnmarshal != nil {
+			merged = map[string]json.RawMessage{}
+		}
+	}
+	updated, errMarshal := json.Marshal(cred)
+	if errMarshal != nil {
+		return nil, errMarshal
+	}
+	var fields map[string]json.RawMessage
+	if errUnmarshal := json.Unmarshal(updated, &fields); errUnmarshal != nil {
+		return nil, errUnmarshal
+	}
+	for key, value := range fields {
+		merged[key] = value
+	}
+	return json.Marshal(merged)
 }
